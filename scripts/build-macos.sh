@@ -2,8 +2,8 @@
 # Build the Apple Silicon desktop app with the Electron version pinned in package.json.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if [[ "$(uname -sm)" != 'Darwin arm64' ]]; then
-  echo "Run this script on an Apple Silicon Mac in a native terminal." >&2
+if [[ "$(uname -s)" != 'Darwin' ]]; then
+  echo "Run this script on macOS." >&2
   exit 1
 fi
 
@@ -14,9 +14,10 @@ mkdir -p "$out" dev-bin
 stage=$(mktemp -d "$out/build.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 
-export GOOS=darwin GOARCH=arm64
 go test ./...
 go vet ./...
+export GOOS=darwin GOARCH=arm64
+if [[ "$(uname -m)" != arm64 ]]; then export CGO_ENABLED=0; fi
 go build -trimpath -o dev-bin/remote-shell-mcpd ./cmd/remote-shell-mcpd
 go build -trimpath -ldflags="-X main.version=$version" -o dev-bin/remote-shell-mcp ./cmd/remote-shell-mcp
 node --check desktop/main.cjs

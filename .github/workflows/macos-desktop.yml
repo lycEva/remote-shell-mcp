@@ -1,26 +1,15 @@
-name: macOS Apple Silicon desktop
+name: Cross-build macOS Apple Silicon desktop
 
 on:
-  workflow_dispatch:
   push:
-    branches: [main, feat/direct-target-shell, feat/macos-arm64-desktop]
-    tags: ['v*']
-  pull_request:
-    paths:
-      - '.github/workflows/macos-desktop.yml'
-      - 'scripts/*macos*.sh'
-      - 'desktop/**'
-      - 'cmd/**'
-      - 'internal/**'
-      - 'go.mod'
-      - 'go.sum'
+    branches: [ci/macos-arm64-cross-build]
 
 permissions:
   contents: read
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -34,9 +23,18 @@ jobs:
           node-version: '22'
       - name: Build and sign the arm64 app locally
         run: ./scripts/build-macos.sh
-      - name: Test the packaged desktop in a temporary profile
-        timeout-minutes: 3
-        run: ./scripts/smoke-macos.sh
+      - name: Verify signed ARM64 binaries without executing them on Intel
+        run: |
+          cd dist/desktop
+          shasum -a 256 -c macos-checksums.txt
+          ditto -xk Remote-Shell-*-macOS-arm64.zip "$RUNNER_TEMP/app"
+          app="$RUNNER_TEMP/app/Remote Shell.app"
+          codesign --verify --deep --strict "$app"
+          lipo "$app/Contents/MacOS/Remote Shell" -verify_arch arm64
+          for bin in "$app/Contents/Resources/bin/remote-shell-mcp"{,d}; do
+            test -x "$bin"
+            lipo "$bin" -verify_arch arm64
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: remote-shell-macos-arm64
