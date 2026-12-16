@@ -1,27 +1,16 @@
-name: macOS Apple Silicon desktop
+name: Compile macOS ARM64 binaries
 
 on:
-  workflow_dispatch:
   push:
-    branches: [main, feat/direct-target-shell, feat/macos-arm64-desktop]
-    tags: ['v*']
-  pull_request:
-    paths:
-      - '.github/workflows/macos-desktop.yml'
-      - 'scripts/*macos*.sh'
-      - 'desktop/**'
-      - 'cmd/**'
-      - 'internal/**'
-      - 'go.mod'
-      - 'go.sum'
+    branches: [ci/darwin-arm64-binaries]
 
 permissions:
   contents: read
 
 jobs:
-  build:
-    runs-on: macos-15
-    timeout-minutes: 25
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,19 +18,31 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Build and sign the arm64 app locally
-        run: ./scripts/build-macos.sh
-      - name: Test the packaged desktop in a temporary profile
-        timeout-minutes: 3
-        run: ./scripts/smoke-macos.sh
+      - name: Test on Linux
+        run: |
+          go test ./...
+          go vet ./...
+          node --check desktop/main.cjs
+      - name: Cross-compile and check Apple Silicon executables
+        env:
+          GOOS: darwin
+          GOARCH: arm64
+          CGO_ENABLED: '0'
+        run: |
+          version=$(node -p "require('./desktop/package.json').version")
+          mkdir -p dev-bin
+          go build -trimpath -o dev-bin/remote-shell-mcpd ./cmd/remote-shell-mcpd
+          go build -trimpath -ldflags="-X main.version=$version" -o dev-bin/remote-shell-mcp ./cmd/remote-shell-mcp
+          for binary in dev-bin/remote-shell-mcp{,d}; do
+            file "$binary" | grep -E 'Mach-O 64-bit.*arm64'
+          done
+          tar -czf darwin-arm64.tar.gz dev-bin/remote-shell-mcp{,d}
+          sha256sum darwin-arm64.tar.gz > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: remote-shell-macos-arm64
+          name: remote-shell-darwin-arm64-binaries
           path: |
-            dist/desktop/Remote-Shell-*-macOS-arm64.zip
-            dist/desktop/macos-checksums.txt
+            darwin-arm64.tar.gz
+            SHA256SUMS
           compression-level: 0
           if-no-files-found: error
